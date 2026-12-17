@@ -8,6 +8,13 @@ import fastf1
 # fastF1 setup
 cache = os.path.join(os.path.dirname(os.path.abspath(__file__)),"f1_cache")
 
+result_columns = [
+    "DriverNumber",
+    "Abbreviation",
+    "FullName",
+    "ClassifiedPosition"
+]
+
 os.makedirs(cache, exist_ok=True)
 fastf1.Cache.enable_cache(cache)
 
@@ -175,13 +182,19 @@ def display_table(table, dataframe):
                 sort_table(t, c, False)
         )
 
-        table.column(
-            column,
-            width=140,
-            minwidth=80,
-            anchor="w"
-        )
-
+        for column in columns:
+                table.heading(
+                    column,
+                    text=column,
+                    command=lambda c=column, t=table:
+                        sort_table(t, c, False)
+                )
+        if column == "Message":
+            table.column(column, width=700, minwidth=250, anchor="w", stretch=True)
+        elif column == "FullName":
+            table.column(column, width=250, minwidth=120, anchor="w", stretch=True)
+        else:
+            table.column(column, width=120, minwidth=80, anchor="w", stretch=False)
     for row in dataframe.itertuples(index=False, name=None):
         values = [
             "" if value is None else str(value)
@@ -216,13 +229,22 @@ def sort_table(table, column, reverse):
             sort_table(table, column, not reverse)
     )
 
+def count_finished_drivers(drivers):
+    count = 0
+
+    for driver in drivers:
+        if driver != "":
+            count += 1
+
+    return count
+
 # Load session data
 
 def load_session():
     try:
         year = int(year_var.get().strip())
 
-        if not 1950 <= year <= 2100:
+        if not 2018 <= year <= 2026: 
             raise ValueError
 
         grand_prix = grand_prix_var.get().strip()
@@ -262,35 +284,31 @@ def fetch_session(year, grand_prix, session_code):
             grand_prix,
             session_code
         )
-        session.load(telemetry=False)
+        #  load what i actually need (faster and fewer points of failure)
+        session.load(
+            telemetry=False,
+            laps=False,
+            weather=False,
+            messages=True
+        )
+        results = session.results[result_columns].copy()
 
-        results = session.results[
-            [
-                "DriverNumber",
-                "Abbreviation",
-                "FullName",
-                "ClassifiedPosition"
-            ]
-        ].copy()
-
-        messages = session.race_control_messages
-
-        if messages is None or messages.empty:
-            penalties = None
-        else:
-            available_columns = [
-                column
-                for column in [
-                    "Category",
-                    "RacingNumber",
-                    "Message"
+        # try to access race control messages
+        try:
+            messages = session.race_control_messages
+            if messages is None or messages.empty:
+                penalties = None
+            else:
+                available_columns = [
+                    column
+                    for column in ["Category", "RacingNumber", "Message"]
+                    if column in messages.columns
                 ]
-                if column in messages.columns
-            ]
+                penalties = messages[available_columns].copy()
+        except Exception:
+            penalties = None
 
-            penalties = messages[available_columns].copy()
-
-        # update Tkinter ONLY on its main thread.
+        # update Tkinter only on its main thread.
         root.after(
             0,
             lambda: show_session(
@@ -307,12 +325,12 @@ def fetch_session(year, grand_prix, session_code):
             0,
             lambda err=str(error): show_error(err)
         )
-
-
 def show_session(results, penalties, year, grand_prix, session_code):
-    """Display the fetched data in the GUI."""
+    #Display the fetched data in the GUI.
 
     display_table(results_table, results)
+    drivers = results["Abbreviation"].tolist()
+    finished_count = count_finished_drivers(drivers)
 
     if penalties is None:
         display_table(
@@ -332,6 +350,7 @@ def show_session(results, penalties, year, grand_prix, session_code):
         status_var.set(
             f"{year} {grand_prix} | {session_code} | "
             f"{len(results)} result rows | "
+            f"{finished_count} drivers counted for | "
             f"{len(penalties)} race-control messages"
         )
 
