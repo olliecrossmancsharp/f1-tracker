@@ -1,2 +1,2 @@
 fastf1
-pandas
+tikinter
